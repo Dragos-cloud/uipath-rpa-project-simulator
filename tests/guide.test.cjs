@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const page = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-const topicIds = ['start','import','diagram','human','exceptions','ai','model','training'];
+const topicIds = ['start','import','diagram','human','exceptions','notes','ai','model','training'];
 const begin = page.indexOf('/* Guide topic navigation.');
 const end = page.indexOf('/* App-level navigation',begin);
 assert.ok(begin>=0 && end>begin);
@@ -25,7 +25,7 @@ function controller(language='en'){
   return {api,guides};
 }
 
-test('both guide languages have eight linked tabs/panels and Start here initially active',()=>{
+test('both guide languages have nine linked tabs/panels and Start here initially active',()=>{
   const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(ids.length,new Set(ids).size,'IDs must be unique');
   for(const lang of ['en','ro']) for(const topic of topicIds){
@@ -45,7 +45,7 @@ test('both guide languages have eight linked tabs/panels and Start here initiall
 test('Coming next content is removed rather than merely hidden',()=>{
   const guide=page.slice(page.indexOf('<!-- ================= GUIDE'),page.indexOf('</main>'));
   assert.doesNotMatch(guide,/Coming next|Timing capture|Confirmed exception pairing|Model editor/);
-  assert.equal((guide.match(/role="tabpanel"/g)||[]).length,16);
+  assert.equal((guide.match(/role="tabpanel"/g)||[]).length,18);
 });
 
 test('topic selection shows one panel and one keyboard tab stop in each language',()=>{
@@ -96,4 +96,17 @@ test('language refresh preserves the topic and simulator shortcuts do not run in
   assert.match(shortcut,/!\$\('view-sim'\)\.classList\.contains\('on'\)/);
   assert.match(shortcut,/e\.defaultPrevented/);
   assert.match(shortcut,/closest\('input,select,textarea,button/);
+});
+
+test('Scenario and exception notes live in the guide, not as banners above the diagram',()=>{
+  const sim=page.slice(page.indexOf('id="view-sim"'),page.indexOf('<!-- ================= GUIDE'));
+  assert.doesNotMatch(sim,/id="scenarioStatus"|id="errorSummary"/);
+  for(const lang of ['en','ro']){
+    const start=page.indexOf(`id="guide-panel-${lang}-notes"`);
+    const panel=page.slice(start,page.indexOf('</section>',start));
+    assert.match(panel,lang==='en'?/Training sample/:/Exemplu de instruire/);
+    assert.match(panel,lang==='en'?/No supported selectable business routes/:/Modelul nu conține trasee de business selectabile suportate/);
+  }
+  const render=page.slice(page.indexOf('function renderErrorSummary('),page.indexOf('function errorEvidenceHtml('));
+  assert.match(render,/\$\('selExc'\)\.title=errorEvidenceSummary\(S\.model\)/);
 });
