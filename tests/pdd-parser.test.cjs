@@ -190,8 +190,8 @@ test('AI context includes bounded PDD requirements with evidence warning',()=>{
 });
 
 test('Main entry mapping retains original call indices; REFramework keys are unchanged',()=>{
-  const fn=new Function('norm','stripExt','invokeName',between('function projectMappingSteps(', 'function attachPddSection(')+'\nreturn projectMappingSteps;')(
-    s=>s.toLowerCase(),s=>s.replace(/\.xaml$/i,''),inv=>inv.name||inv.target);
+  const fn=new Function('norm','stripExt','invokeName','resolveWorkflow',between('function projectMappingSteps(', 'function attachPddSection(')+'\nreturn projectMappingSteps;')(
+    s=>s.toLowerCase(),s=>s.replace(/\.xaml$/i,''),inv=>inv.name||inv.target,()=>undefined);
   assert.deepEqual(fn({hasFramework:true,spine:[{name:'Validate'}]}).map(s=>s.key),['b0']);
   const mapped=fn({hasFramework:false,mainWf:{invokes:[{target:''},{target:'Validate.xaml',name:'Validate'}]},wfByKey:{}});
   assert.equal(mapped[0].key,'m1');

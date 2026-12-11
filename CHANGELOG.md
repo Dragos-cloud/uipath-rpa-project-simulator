@@ -9,7 +9,11 @@ All notable public-facing changes are documented here.
 - Resolve `WorkflowFileName` when it is a simple text expression, as an attribute or a property element (InArgument, VisualBasicValue, CSharpValue, Literal): string literals joined with `+` or `&`, parentheses, variables with a text default (including plain `Default="..."`), `Path.Combine`, `String.Concat`, `String.Format`, interpolated strings and `.ToString`. C# escapes and verbatim strings are honoured when the workflow uses C# expressions. The original expression is kept on the call as evidence.
 - Calls whose file name cannot be evaluated (configuration lookups, arguments, other method calls) were silently dropped. They now appear as a **Workflow calls with a computed file name** gap and in the import review, with the expression shown. EN/RO guide updated; new `tests/workflow-filename.test.cjs`.
 
- — 2026-10-28
+### XAML: Same-named workflows in different folders
+
+- Keep same-named workflows in different folders apart. Workflows were looked up by file name only, so `Orders/Validate.xaml` and `Invoices/Validate.xaml` collapsed into one and both invokes showed the same steps and exceptions. Invokes now resolve by their project-relative path; a bare name prefers the project-root file, then the caller's folder. A folder that was not imported stays an unresolved gap instead of borrowing a same-named file from elsewhere. Files picked without folder paths still match by name.
+
+## v0.70 publication — 2026-10-28
 
 - Publish the v0.64–v0.70 development milestones below together: exception raises/Catch evidence and Explain, flexible PDD extraction and its canonical contract, import diagnostics, supported legacy XAML compatibility, document-role review, filtered configuration context and step-specific configuration evidence.
 - Update the public README, EN/RO in-app guide, handbook and maintainer references for v0.70. Keep schema 1 compatibility and the documented limits on runtime execution, unsupported routes and AI interpretation.
