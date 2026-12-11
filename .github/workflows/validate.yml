@@ -29,6 +29,8 @@ jobs:
         run: node --test tests/scenarios.test.cjs
       - name: Test exception evidence and Catch scoping
         run: node --test tests/error-evidence.test.cjs
+      - name: Test Switch decisions and case branches
+        run: node --test tests/switch-xaml.test.cjs
       - name: Test complete import pipeline and diagnostics
         run: node --test tests/import-review.test.cjs
       - name: Test document roles, configuration context and privacy boundaries
