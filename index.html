@@ -1982,9 +1982,9 @@ function wrapPx(text,maxPx,fs,maxLines){
 }
 
 /* "⑂ if String.IsNullOrEmpty(teDoc)" — the innermost If/Else a step sits in */
-const isCond = s => (s.when||[]).some(x=>/^(if|else)\b/.test(x));
+const isCond = s => (s.when||[]).some(x=>/^(if|else|case|default)\b/.test(x));
 function innerCond(s){
-  const w = (s.when||[]).filter(x=>/^(if|else)\b/.test(x));
+  const w = (s.when||[]).filter(x=>/^(if|else|case|default)\b/.test(x));
   return w.length ? w[w.length-1] : '';
 }
 /* "Δ DateColHeader = Data raspuns · UrlMap = UrlMapAdifCaer" — what this call
@@ -3761,7 +3761,7 @@ function matchExceptions(raw){
 const PROP_LABELS = { Url:'URL', Text:'Text', WorkbookPath:'Excel file', FilePath:'File', FileName:'File', Path:'Path',
   Range:'Range', SheetName:'Sheet', DataTable:'Table', Subject:'Subject', To:'To', Cc:'Cc', Message:'Message', Caption:'Caption',
   QueueName:'Queue', AssetName:'Asset', Item:'Item', Sql:'Query', ProcessName:'Process' };
-const PROP_SKIP_TAGS = /^(LogMessage|WriteLine|Assign|MultipleAssign|AssignOperation|Comment|CommentOut|Throw|Rethrow|If|FlowDecision|TryCatch|Sequence|Flowchart|InvokeWorkflowFile|InvokeCode|InvokeVBScript)$/;
+const PROP_SKIP_TAGS = /^(LogMessage|WriteLine|Assign|MultipleAssign|AssignOperation|Comment|CommentOut|Throw|Rethrow|If|Switch|FlowDecision|TryCatch|Sequence|Flowchart|InvokeWorkflowFile|InvokeCode|InvokeVBScript)$/;
 const SECRETISH = /pass|secure|secret|credential|token|\bkey\b/i;
 /* a literal default is a fact; an expression default is code and stays unresolved */
 /* plainStrings: also take an unbracketed Default on an x:String variable, which
@@ -4078,7 +4078,9 @@ function parseXaml(fileName, text, documentFiles=[]){
   /* Every node also records where it sits in the tree: idx (its own position in
      wf.activities), parent (the idx of its nearest real ancestor) and branch
      ('then'/'else'/'catch' when it is the direct child of an If.Then / If.Else
-     / TryCatch.Catches property element, '' otherwise). The activity list is
+     / TryCatch.Catches property element; 'case:<key>' for a Switch case, which
+     is a direct child of the Switch carrying x:Key, and 'default' under
+     Switch.Default; '' otherwise). The activity list is
      otherwise flat, and "which If branch is this invoke in" cannot be recovered
      from depth alone — a Throw sitting in an If's Else branch comes AFTER the
      whole Then branch in document order, yet runs instead of it. */
@@ -4087,7 +4089,7 @@ function parseXaml(fileName, text, documentFiles=[]){
     if(t.includes('.') || XSKIP.has(t)){
       const br = /\.(Else|False)$/.test(t) ? 'else' : /\.(Then|True)$/.test(t) ? 'then'
                : /\.Catches$/.test(t) ? 'catch' : t==='TryCatch.Try' ? 'try'
-               : t==='TryCatch.Finally' ? 'finally' : branch;
+               : t==='TryCatch.Finally' ? 'finally' : t==='Switch.Default' ? 'default' : branch;
       for(const c of e.children) walk(c, depth, parent, br);
       return;
     }
@@ -4127,6 +4129,18 @@ function parseXaml(fileName, text, documentFiles=[]){
       node.cond = e.getAttribute('Condition')||property?.textContent?.trim()||'';
       wf.decisions.push(node);
     }
+    if(t==='Switch'){
+      /* A Switch<T> routes on Expression: each case is a direct child carrying
+         x:Key (an empty case is <x:Null x:Key="…"/>), the fallback sits under
+         Switch.Default. Default usually comes first in the file, so cases are
+         read by key, not by position. */
+      const kids=Array.from(e.children);
+      const property=kids.find(c=>c.localName==='Switch.Expression');
+      node.cond = e.getAttribute('Expression')||property?.textContent?.trim()||'';
+      node.cases = kids.map(c=>c.getAttributeNS(NS_X,'Key')).filter(k=>k!=null);
+      node.hasDefault = kids.some(c=>c.localName==='Switch.Default' && c.children.length>0);
+      wf.decisions.push(node);
+    }
     if(t==='TryCatch'){ wf.tryCatches++; node.hasFinally=Array.from(e.children).some(c=>c.localName==='TryCatch.Finally'); }
     if(t==='Catch') node.catchType = readCatchType(e);
     if(t==='Assign'){
@@ -4164,7 +4178,10 @@ function parseXaml(fileName, text, documentFiles=[]){
 
     readXamlContext(e,node,wf,documentFiles,vars);
     wf.activities.push(node);
-    for(const c of e.children) walk(c, depth+1, node.idx, '');
+    for(const c of e.children){
+      const key = t==='Switch' ? c.getAttributeNS(NS_X,'Key') : null;
+      walk(c, depth+1, node.idx, key!=null ? 'case:'+key : '');
+    }
   };
 
   for(const c of root.children) walk(c, 0, null, '');
@@ -4400,12 +4417,24 @@ function whenOf(wf, node, withFlow){
     if((p.tag==='If' || (withFlow && p.tag==='FlowDecision')) && (n.branch==='then' || n.branch==='else')){
       const c = cleanCond(p.cond);
       out.unshift(n.branch==='then' ? 'if '+c : 'else (not: '+c+')');
+    } else if(p.tag==='Switch' && /^(case:|default$)/.test(n.branch)){
+      out.unshift(switchWhen(p, n.branch));
     } else if(/^(ForEach|ForEachRow|ForEachFile|ForEachFolder|While|DoWhile)$/.test(p.tag)){
       out.unshift('repeat: '+(p.name || p.tag));
     }
     n = p;
   }
   return out;
+}
+
+/* "case Status = Approved" / "default (Status is none of: Approved, Rejected)" */
+function switchWhen(sw, branch){
+  const c = cleanCond(sw.cond);
+  if(branch==='default'){
+    const keys = (sw.cases||[]).join(', ');
+    return 'default ('+c+(keys ? ' is none of: '+(keys.length>110 ? keys.slice(0,110)+'…' : keys) : ' matches no case')+')';
+  }
+  return 'case '+c+' = '+branch.slice(5);
 }
 
 /* The Invoke Workflow File that most recently ran before `node` — where the
@@ -4417,6 +4446,9 @@ function lastInvokeBefore(wf, node){
   while(n && n.parent>=0){
     const p = wf.activities[n.parent];
     if(p && n.branch==='else'){ ref = p; break; }
+    /* every Switch case but the first one in the file runs instead of the
+       ones before it, the same trap as an Else */
+    if(p && p.tag==='Switch' && n.branch && wf.activities.find(a=>a.parent===p.idx && a.branch)!==n){ ref = p; break; }
     n = p;
   }
   let found = null;
@@ -6010,10 +6042,10 @@ function addFlowNotes(c){
   /* Steps inside an If/Else do not all run. The step list is linear, so the
      simulation still walks them in document order — say so rather than let
      two mutually exclusive branches read as one unconditional sequence. */
-  const condSteps = steps.filter(s=>(s.when||[]).some(w=>/^(if|else)\b/.test(w)));
+  const condSteps = steps.filter(s=>(s.when||[]).some(w=>/^(if|else|case|default)\b/.test(w)));
   if(condSteps.length) gaps.push({ kind:'conditional-flow', sev:'lo', info:true,
     title:'Conditional steps are shown in sequence',
-    detail:condSteps.length+' step(s) sit inside an If/Else in the XAML, so they run only under a '+
+    detail:condSteps.length+' step(s) sit inside an If/Else or a Switch case in the XAML, so they run only under a '+
       'condition — some as mutually exclusive branches of the same decision. The map and the '+
       'simulation list them in document order as if each one ran. Each is marked ⑂ on the diagram, '+
       'and its exact condition is shown in the step inspector. Where the decision routes steps it '+
@@ -6035,7 +6067,7 @@ function collectThrownExceptions(c){
     if(isErrorHandlerActivity(wf,t)) return; // listed as source evidence; its conditional trigger is not modeled
     const ex = t.exception; if(!ex.message && !ex.code) return;
     thrown.push({ code:ex.code, message:ex.message, cls:ex.cls, step:stepId, wf:wf.file });
-    const raisedWhen = whenOf(wf, t, true).filter(w=>/^(if|else)\b/.test(w));
+    const raisedWhen = whenOf(wf, t, true).filter(w=>/^(if|else|case|default)\b/.test(w));
     const head = 'Thrown explicitly in '+wf.file+(t.name ? ' by the activity "'+t.name+'"' : '')+'.\n'+
       'Type: '+ex.type+'.\n'+
       (raisedWhen.length ? 'Raised when: '+raisedWhen.join('; ')+'.\n' : '');
@@ -7497,8 +7529,9 @@ function pddCondPlain(s){
      loops that also wrap it in the code, which only add noise for a reader */
   let parts = (s.dec||[]).filter(d=>d.cond).map(d=>d.br==='then' ? d.cond : 'not ('+d.cond+')');
   if(!parts.length && !(s.dec||[]).length)
-    parts = (s.when||[]).filter(w=>/^(if|else)\b/.test(w)).slice(-2).map(w=>{
-      const m = w.match(/^else \(not: (.*)\)$/); return m ? 'not ('+m[1]+')' : w.replace(/^if\s+/,''); });
+    parts = (s.when||[]).filter(w=>/^(if|else|case|default)\b/.test(w)).slice(-2).map(w=>{
+      const m = w.match(/^else \(not: (.*)\)$/) || w.match(/^default \((.*)\)$/);
+      return m ? (w[0]==='e' ? 'not ('+m[1]+')' : m[1]) : w.replace(/^(if|case)\s+/,''); });
   if(!parts.length) return '';
   const txt = parts.join(' and ');
   return txt.length>220 ? txt.slice(0,218)+'…' : txt;
