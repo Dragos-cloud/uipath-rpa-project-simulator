@@ -13,6 +13,19 @@ All notable public-facing changes are documented here.
 
 - Keep same-named workflows in different folders apart. Workflows were looked up by file name only, so `Orders/Validate.xaml` and `Invoices/Validate.xaml` collapsed into one and both invokes showed the same steps and exceptions. Invokes now resolve by their project-relative path; a bare name prefers the project-root file, then the caller's folder. A folder that was not imported stays an unresolved gap instead of borrowing a same-named file from elsewhere. Files picked without folder paths still match by name.
 
+### XAML: Switch activities as decisions
+
+- Read `Switch` activities: expression, case keys and Default branch. Steps inside a case are marked ⑂ as conditional and the inspector shows `case X = key` or `default (X is none of: …)`. A Throw in a later case is no longer placed after invokes in earlier cases. Switch cases are not offered as Scenario routes. New `tests/switch-xaml.test.cjs`.
+
+### XAML: Comment Out blocks are skipped
+
+- Activities inside a `CommentOut` block are no longer walked as live logic, so their invokes, logs, decisions and Throws are not counted. The number of skipped blocks is kept as `commentedOut` on the workflow. New `tests/comment-out.test.cjs`.
+
+### UI: Scenario and exception notes moved to the User Guide
+
+- Remove the two notes shown as banners between the toolbar and the process flow (no selectable routes, and the exception summary such as “Training sample”). They are now tooltips on **Scenario** and **Inject exception**, and are explained in a new **Notes / Note** tab of the EN/RO User Guide. The same details remain in Gaps → Import review and Exception evidence.
+- User Guide brought up to date with the XAML changes above: a “How XAML is read” section (Comment Out, Switch, same-named workflows in different folders, computed file names), the ⑂ marker in the diagram legend, and Switch in the Scenario limits.
+
 ## v0.70 publication — 2026-10-28
 
 - Publish the v0.64–v0.70 development milestones below together: exception raises/Catch evidence and Explain, flexible PDD extraction and its canonical contract, import diagnostics, supported legacy XAML compatibility, document-role review, filtered configuration context and step-specific configuration evidence.

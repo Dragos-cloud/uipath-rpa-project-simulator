@@ -371,8 +371,6 @@ input[type=range]{accent-color:var(--accent);width:100px}
       </div>
     </div>
 
-    <div id="scenarioStatus" class="hint" role="status" style="padding:5px 14px;margin:0;border-bottom:1px solid var(--line)" hidden></div>
-    <div id="errorSummary" class="hint" role="status" style="padding:5px 14px;margin:0;border-bottom:1px solid var(--line)"></div>
     <div class="split">
       <div class="split-grip" id="splitGrip" title="Drag to resize · double-click to reset"></div>
       <div class="pane">
@@ -440,6 +438,7 @@ input[type=range]{accent-color:var(--accent);width:100px}
       <button type="button" class="guide-tab" id="guide-tab-en-diagram" role="tab" data-guide-topic="diagram" aria-controls="guide-panel-en-diagram" aria-selected="false" tabindex="-1">Diagram</button>
       <button type="button" class="guide-tab" id="guide-tab-en-human" role="tab" data-guide-topic="human" aria-controls="guide-panel-en-human" aria-selected="false" tabindex="-1">Human steps</button>
       <button type="button" class="guide-tab" id="guide-tab-en-exceptions" role="tab" data-guide-topic="exceptions" aria-controls="guide-panel-en-exceptions" aria-selected="false" tabindex="-1">Exceptions</button>
+      <button type="button" class="guide-tab" id="guide-tab-en-notes" role="tab" data-guide-topic="notes" aria-controls="guide-panel-en-notes" aria-selected="false" tabindex="-1">Notes</button>
       <button type="button" class="guide-tab" id="guide-tab-en-ai" role="tab" data-guide-topic="ai" aria-controls="guide-panel-en-ai" aria-selected="false" tabindex="-1">Local AI</button>
       <button type="button" class="guide-tab" id="guide-tab-en-model" role="tab" data-guide-topic="model" aria-controls="guide-panel-en-model" aria-selected="false" tabindex="-1">Model format</button>
       <button type="button" class="guide-tab" id="guide-tab-en-training" role="tab" data-guide-topic="training" aria-controls="guide-panel-en-training" aria-selected="false" tabindex="-1">Training</button>
@@ -473,7 +472,7 @@ input[type=range]{accent-color:var(--accent);width:100px}
       <li>When an amber <b>Human action required</b> card appears, the robot has stopped and
         is waiting for you. Click <b>Done — continue</b> to release it.</li>
       <li>Press <b>Reset</b>, choose something from <b>Inject exception</b>, and play it again.</li>
-      <li><b>Scenario</b> lets you choose recognized structured If/Else routes; other branches are skipped and dimmed. If no selectable route can be built, the control stays visible but disabled, with a reason. Flowchart decisions are not simulated as routes. <b>All branches</b> lists branches in document order, not one verified runtime path.</li>
+      <li><b>Scenario</b> lets you choose recognized structured If/Else routes; other branches are skipped and dimmed. If no selectable route can be built, the control stays visible but disabled; hover over it for the reason, explained in <b>Notes</b>. Flowchart decisions and Switch activities are not simulated as routes. <b>All branches</b> lists branches in document order, not one verified runtime path.</li>
       <li>On an imported project, <b>✦ Plain names</b> asks the local model to rewrite developer-style step names and raw conditions in plain business language; the <b>Plain names (AI)</b> checkbox switches back to the original names at any time.</li>
     </ol>
     <p>Scenario titles identify a route's activity focus. <b>Branch details…</b> explains the selected
@@ -520,6 +519,23 @@ input[type=range]{accent-color:var(--accent);width:100px}
       This happens only in memory, not in your source files or workflow logic. Check
       <b>Gaps → Import review → Older XAML format accepted</b> for affected files. Genuine XML
       errors are still reported; this does not prove runtime compatibility. Re-import files after an update.</p>
+
+    <h3>How XAML is read</h3>
+    <ul>
+      <li><b>Comment Out blocks are skipped.</b> Activities inside a Comment Out never run in Studio,
+        so their invokes, logs, decisions and Throws are not counted as steps, exceptions or gaps.</li>
+      <li><b>Switch activities are decisions.</b> Each case and the Default branch are read. Steps inside
+        a case are marked <b>⑂</b> as conditional, and the inspector shows the case, for example
+        <i>case Status = Approved</i> or <i>default (Status is none of: Approved, Rejected)</i>.
+        Switch cases are not offered as Scenario routes.</li>
+      <li><b>Same-named workflows in different folders stay separate.</b> <code>Orders/Validate.xaml</code>
+        and <code>Invoices/Validate.xaml</code> keep their own steps and exceptions. A call is matched by its
+        project-relative path. A bare file name prefers the project-root file, then the caller's folder.
+        If the called folder was not imported, the call stays a gap instead of borrowing a same-named file.
+        Select the whole project folder so folder paths are known; files picked one by one still match by name.</li>
+      <li><b>Computed file names.</b> An Invoke Workflow File whose file name is a simple text expression
+        is worked out (see <b>Workflow calls with a computed file name</b> below).</li>
+    </ul>
 
     <h3>The mapping step</h3>
     <p>After parsing, you are shown calls from <code>Process.xaml</code> or the declared entry
@@ -584,6 +600,8 @@ input[type=range]{accent-color:var(--accent);width:100px}
           <td>A decision. The run leaves by the <b>Yes</b> or the <b>No</b> exit — for example
             <i>More items in queue?</i> loops back to the next transaction, or moves on to the
             run-end steps once the queue is empty.</td></tr>
+      <tr><td>⑂ on a card</td><td>The step sits inside an If/Else branch or a Switch case, so it runs
+            only under a condition. The inspector shows the exact condition or case.</td></tr>
       <tr><td>Green fill</td><td>Already executed in this run.</td></tr>
       <tr><td>Blue outline, thick</td><td>Executing now.</td></tr>
     </table>
@@ -665,6 +683,40 @@ input[type=range]{accent-color:var(--accent);width:100px}
         told (the AP clerk, RPA support, HR) is notified without the robot waiting.</li>
     </ul>
 
+    </section>
+    <section class="guide-panel" id="guide-panel-en-notes" data-guide-panel="notes" role="tabpanel" aria-labelledby="guide-tab-en-notes" tabindex="0" hidden>
+    <h2>Notes on Scenario and Inject exception</h2>
+    <p>In the simulator, hover over <b>Scenario</b> or <b>Inject exception</b>
+      to see the note that applies to the current model. The same details stay in
+      <b>Gaps → Import review</b> and at the top of <b>Exception evidence</b>.</p>
+
+    <h3>Scenario</h3>
+    <p>When <b>Scenario</b> is disabled and reads <i>No selectable business routes</i>, one of two notes applies:</p>
+    <ul>
+      <li><b>No supported selectable business routes.</b> The model has no structured If/Else
+        decision that routes between steps. Use <b>Play</b> or <b>Step</b> for the walkthrough, and
+        <b>Inject exception</b> for an available failure. This does not prove the source project has
+        no decisions: guard checks that only throw, Switch activities and decisions inside a single
+        step are not offered as routes.</li>
+      <li><b>Flowchart decisions were found, but their routes are not simulated.</b> The project uses
+        Flowchart decisions. Their outcomes are drawn on the diagram, but selectable scenarios
+        currently support structured If/Else routes only. Inject exception is a different control
+        and still works.</li>
+    </ul>
+
+    <h3>Inject exception</h3>
+    <p>Hovering over <b>Inject exception</b> shows one of these summaries:</p>
+    <ul>
+      <li><b>In your files — explicit failure points, error-handling blocks, available to simulate.</b>
+        For an imported project: how many supported raises and Catch handlers were found, and how
+        many failures are mapped to a step so they can be injected. Open <b>Exception evidence</b> for the full list.</li>
+      <li><b>Training sample.</b> The built-in examples use failures and responses written as
+        examples. They were not read from imported project files.</li>
+      <li><b>No error-handling details in this saved model.</b> The session was saved by an older
+        version. Import the project again to review error handling. This does not mean handling is absent.</li>
+    </ul>
+    <p>Scenario lets you explore a business route; Inject exception lets you try a failure available
+      in the model. An error response can exist in the code even when there is no failure available to inject.</p>
     </section>
     <section class="guide-panel" id="guide-panel-en-ai" data-guide-panel="ai" role="tabpanel" aria-labelledby="guide-tab-en-ai" tabindex="0" hidden>
     <h2>Local LLM (LM Studio)</h2>
@@ -794,6 +846,7 @@ input[type=range]{accent-color:var(--accent);width:100px}
       <button type="button" class="guide-tab" id="guide-tab-ro-diagram" role="tab" data-guide-topic="diagram" aria-controls="guide-panel-ro-diagram" aria-selected="false" tabindex="-1">Diagramă</button>
       <button type="button" class="guide-tab" id="guide-tab-ro-human" role="tab" data-guide-topic="human" aria-controls="guide-panel-ro-human" aria-selected="false" tabindex="-1">Pași umani</button>
       <button type="button" class="guide-tab" id="guide-tab-ro-exceptions" role="tab" data-guide-topic="exceptions" aria-controls="guide-panel-ro-exceptions" aria-selected="false" tabindex="-1">Excepții</button>
+      <button type="button" class="guide-tab" id="guide-tab-ro-notes" role="tab" data-guide-topic="notes" aria-controls="guide-panel-ro-notes" aria-selected="false" tabindex="-1">Note</button>
       <button type="button" class="guide-tab" id="guide-tab-ro-ai" role="tab" data-guide-topic="ai" aria-controls="guide-panel-ro-ai" aria-selected="false" tabindex="-1">AI local</button>
       <button type="button" class="guide-tab" id="guide-tab-ro-model" role="tab" data-guide-topic="model" aria-controls="guide-panel-ro-model" aria-selected="false" tabindex="-1">Format model</button>
       <button type="button" class="guide-tab" id="guide-tab-ro-training" role="tab" data-guide-topic="training" aria-controls="guide-panel-ro-training" aria-selected="false" tabindex="-1">Instruire</button>
@@ -827,7 +880,7 @@ input[type=range]{accent-color:var(--accent);width:100px}
       <li>Când apare cardul portocaliu <b>Este necesară intervenția umană</b>, robotul s-a
         oprit și te așteaptă. Apasă <b>Gata — continuă</b> pentru a-l elibera.</li>
       <li>Apasă <b>Resetează</b>, alege ceva din <b>Injectează excepție</b> și rulează din nou.</li>
-      <li><b>Scenariu</b> permite selectarea traseelor If/Else structurate recunoscute; celelalte ramuri sunt sărite și estompate. Dacă nu se poate construi un traseu selectabil, comanda rămâne vizibilă, dar dezactivată, cu explicație. Deciziile Flowchart nu sunt simulate ca trasee. <b>Toate ramurile</b> arată ordinea documentului, nu un traseu verificat la rulare.</li>
+      <li><b>Scenariu</b> permite selectarea traseelor If/Else structurate recunoscute; celelalte ramuri sunt sărite și estompate. Dacă nu se poate construi un traseu selectabil, comanda rămâne vizibilă, dar dezactivată; ține cursorul pe ea pentru motiv, explicat în <b>Note</b>. Deciziile Flowchart și activitățile Switch nu sunt simulate ca trasee. <b>Toate ramurile</b> arată ordinea documentului, nu un traseu verificat la rulare.</li>
       <li>La un proiect importat, <b>✦ Nume simple</b> cere modelului local să rescrie în limbaj de business numele de pași scrise pentru dezvoltatori și condițiile brute; caseta <b>Nume simple (AI)</b> revine oricând la numele originale.</li>
     </ol>
     <p>Titlurile scenariilor indică activitatea relevantă a traseului. <b>Detalii ramuri…</b> explică
@@ -878,6 +931,24 @@ input[type=range]{accent-color:var(--accent);width:100px}
       <b>Diferențe → Verificarea importului → Format XAML vechi acceptat</b> pentru lista fișierelor.
       Erorile XML reale sunt raportate în continuare; aceasta nu dovedește compatibilitatea la rulare.
       Reimportă fișierele după actualizare.</p>
+
+    <h3>Cum este citit XAML-ul</h3>
+    <ul>
+      <li><b>Blocurile Comment Out sunt ignorate.</b> Activitățile dintr-un Comment Out nu rulează în Studio,
+        deci apelurile, logurile, deciziile și Throw-urile din ele nu sunt numărate ca pași, excepții sau diferențe.</li>
+      <li><b>Activitățile Switch sunt decizii.</b> Fiecare caz și ramura Default sunt citite. Pașii dintr-un
+        caz sunt marcați <b>⑂</b> drept condiționați, iar panoul de detalii arată cazul, de exemplu
+        <i>case Status = Approved</i> sau <i>default (Status is none of: Approved, Rejected)</i>.
+        Cazurile Switch nu sunt oferite ca trasee în Scenariu.</li>
+      <li><b>Workflow-urile cu același nume din foldere diferite rămân separate.</b> <code>Orders/Validate.xaml</code>
+        și <code>Invoices/Validate.xaml</code> își păstrează pașii și excepțiile proprii. Un apel este potrivit după
+        calea relativă la proiect. Un nume simplu de fișier preferă fișierul din rădăcina proiectului, apoi folderul
+        apelantului. Dacă folderul apelat nu a fost importat, apelul rămâne o diferență în loc să preia un fișier
+        cu același nume. Selectează tot folderul proiectului ca să fie cunoscute căile; fișierele alese unul câte unul
+        sunt potrivite în continuare după nume.</li>
+      <li><b>Nume de fișier calculate.</b> Un Invoke Workflow File al cărui nume de fișier este o expresie
+        simplă de text este evaluat (vezi <b>Apeluri de workflow cu nume de fișier calculat</b> mai jos).</li>
+    </ul>
 
     <h3>Pasul de corespondență</h3>
     <p>După analiză vezi apelurile din <code>Process.xaml</code> sau workflow-ul de intrare
@@ -943,6 +1014,8 @@ input[type=range]{accent-color:var(--accent);width:100px}
           <td>O decizie. Rularea iese pe ramura <b>Da</b> sau <b>Nu</b> — de exemplu
             <i>Mai sunt elemente în coadă?</i> revine la următoarea tranzacție sau trece la
             pașii de final când coada s-a golit.</td></tr>
+      <tr><td>⑂ pe o casetă</td><td>Pasul se află într-o ramură If/Else sau într-un caz Switch, deci
+            rulează doar în anumite condiții. Panoul de detalii arată condiția sau cazul exact.</td></tr>
       <tr><td>Umplere verde</td><td>Deja executat în această rulare.</td></tr>
       <tr><td>Contur albastru, gros</td><td>În execuție acum.</td></tr>
     </table>
@@ -1022,6 +1095,39 @@ input[type=range]{accent-color:var(--accent);width:100px}
         pași de așteptare.</li>
     </ul>
 
+    </section>
+    <section class="guide-panel" id="guide-panel-ro-notes" data-guide-panel="notes" role="tabpanel" aria-labelledby="guide-tab-ro-notes" tabindex="0" hidden>
+    <h2>Note despre Scenariu și Injectează excepție</h2>
+    <p>În simulator, ține cursorul pe <b>Scenariu</b> sau pe <b>Injectează excepție</b>
+      pentru nota care se aplică modelului curent. Aceleași detalii rămân în
+      <b>Diferențe → Verificarea importului</b> și la începutul ferestrei <b>Dovezi excepții</b>.</p>
+
+    <h3>Scenariu</h3>
+    <p>Când <b>Scenariu</b> este dezactivat și afișează <i>Fără trasee de business selectabile</i>, se aplică una dintre aceste note:</p>
+    <ul>
+      <li><b>Modelul nu conține trasee de business selectabile suportate.</b> Nu există o decizie
+        If/Else structurată care să aleagă între pași. Folosește <b>Rulează</b> sau <b>Pas</b> pentru
+        prezentare și <b>Injectează excepție</b> pentru o eroare disponibilă. Aceasta nu dovedește lipsa
+        deciziilor în proiectul sursă: verificările care doar aruncă o excepție, activitățile Switch și
+        deciziile din interiorul unui singur pas nu sunt oferite ca trasee.</li>
+      <li><b>S-au găsit decizii Flowchart, dar traseele lor nu sunt simulate.</b> Proiectul folosește
+        decizii Flowchart. Rezultatele lor apar pe diagramă, dar scenariile selectabile suportă
+        momentan doar ramuri If/Else structurate. Injectează excepție este o comandă diferită și funcționează în continuare.</li>
+    </ul>
+
+    <h3>Injectează excepție</h3>
+    <p>Cursorul ținut pe <b>Injectează excepție</b> arată unul dintre aceste rezumate:</p>
+    <ul>
+      <li><b>În fișierele tale — puncte explicite de eroare, blocuri de tratare, erori disponibile pentru simulare.</b>
+        Pentru un proiect importat: câte declanșări și blocuri Catch suportate au fost găsite și câte
+        erori sunt asociate unui pas, ca să poată fi injectate. Deschide <b>Dovezi excepții</b> pentru lista completă.</li>
+      <li><b>Exemplu de instruire.</b> Exemplele incluse folosesc erori și răspunsuri scrise pentru
+        exemplificare, nu citite din fișierele unui proiect importat.</li>
+      <li><b>Modelul salvat nu include detalii despre tratarea erorilor.</b> Sesiunea a fost salvată de o
+        versiune mai veche. Importă din nou proiectul pentru a le verifica. Aceasta nu înseamnă că tratarea lipsește.</li>
+    </ul>
+    <p>Scenariu permite explorarea unui traseu de business; Injectează excepție permite încercarea unei
+      erori disponibile în model. Un răspuns la eroare poate exista în cod chiar dacă nu există o eroare de injectat.</p>
     </section>
     <section class="guide-panel" id="guide-panel-ro-ai" data-guide-panel="ai" role="tabpanel" aria-labelledby="guide-tab-ro-ai" tabindex="0" hidden>
     <h2>Model LLM local (LM Studio)</h2>
@@ -3079,9 +3185,10 @@ function errorEvidenceSummary(model){
   return T('eh.summary').replace('{r}',ev.counts.raises).replace('{h}',ev.counts.handlers)
     .replace('{i}',model.exceptions.length).replace('{f}',ev.counts.finallyScopes).replace('{x}',ev.counts.rethrows);
 }
+/* The summary is a tooltip on Inject exception (and the first line of Exception
+   evidence); the User Guide's Notes tab explains each variant. */
 function renderErrorSummary(){
-  $('errorSummary').textContent=errorEvidenceSummary(S.model);
-  $('selExc').title=T('eh.injectHint');
+  $('selExc').title=errorEvidenceSummary(S.model)+'\n'+T('eh.injectHint');
 }
 function errorEvidenceHtml(model,workflow){
   const ev=model.errorEvidence;
@@ -3540,7 +3647,6 @@ function buildScenarios(preserve=false){
   S.scnDescription=null;
   const gws = S.model.steps.filter(s=>s.kind==='gateway' && s.decision && !s.inline);
   const sel = $('selScn');
-  const status=$('scenarioStatus');
   S.scnList = [];
   $('btnScenarioDetails').disabled=true;
   $('scnWrap').style.display='inline-flex';
@@ -3550,11 +3656,12 @@ function buildScenarios(preserve=false){
       S.model.steps.filter(s=>s.inline && s.kind==='gateway').length ||
       S.model.steps.flatMap(s=>s.sub||[]).filter(a=>a.tag==='FlowDecision').length;
     const reason=T(flowcharts?'scn.flowchartUnavailable':'scn.noRoutes');
+    /* The reason lives in the tooltip and the User Guide's Notes tab, not in a
+       banner above the diagram. */
     sel.innerHTML='<option value="">'+esc(T('scn.unavailable'))+'</option>';sel.title=reason;
-    if(status){status.textContent=reason;status.hidden=false;}
     return;
   }
-  sel.disabled=false;sel.title='';if(status){status.textContent='';status.hidden=true;}
+  sel.disabled=false;sel.title='';
   const routes=enumerateScenarioPaths(gws);
   S.scnList=routes.paths;
   S.scnViews=S.scnList.map(a=>describeScenarioPath(S.model.steps,a,routes.partial));
@@ -3648,7 +3755,7 @@ $('fileIn').addEventListener('change',async e=>{
 });
 
 /* Guide topic navigation. Shared topic IDs preserve the selection across EN/RO. */
-const GUIDE_TOPICS = ['start','import','diagram','human','exceptions','ai','model','training'];
+const GUIDE_TOPICS = ['start','import','diagram','human','exceptions','notes','ai','model','training'];
 let guideTopic = 'start';
 function guideTopicForKey(current, key){
   const index = GUIDE_TOPICS.indexOf(current);
