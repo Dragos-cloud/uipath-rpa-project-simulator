@@ -554,6 +554,10 @@ input[type=range]{accent-color:var(--accent);width:100px}
         The simulation always follows the XAML, because that is what actually runs.</li>
       <li><b>Referenced workflows not supplied</b> and <b>non-XAML components</b> — the
         limits of what this model can see.</li>
+      <li><b>Workflow calls with a computed file name</b> — an Invoke Workflow File whose file
+        name is an expression. Simple text building (literals joined with + or &amp;, variables
+        with a text default, Path.Combine, String.Format) is worked out; anything that depends on
+        configuration or arguments is listed here instead of being dropped.</li>
     </ul>
     <p>Export the whole thing as Markdown for a review pack.</p>
     <div class="note warn">
@@ -909,6 +913,10 @@ input[type=range]{accent-color:var(--accent);width:100px}
         secvență. Simularea urmează întotdeauna codul XAML, pentru că acela rulează efectiv.</li>
       <li><b>Workflow-uri referite, dar nefurnizate</b> și <b>componente non-XAML</b> —
         limitele a ceea ce acest model poate vedea.</li>
+      <li><b>Apeluri de workflow cu nume de fișier calculat</b> — un Invoke Workflow File al cărui
+        nume de fișier este o expresie. Construcțiile simple de text (literali uniți cu + sau &amp;,
+        variabile cu valoare implicită text, Path.Combine, String.Format) sunt evaluate; tot ce
+        depinde de configurație sau argumente apare aici în loc să fie ignorat.</li>
     </ul>
     <p>Totul poate fi exportat în Markdown pentru un pachet de review.</p>
     <div class="note warn">
@@ -3809,7 +3817,10 @@ const PROP_LABELS = { Url:'URL', Text:'Text', WorkbookPath:'Excel file', FilePat
 const PROP_SKIP_TAGS = /^(LogMessage|WriteLine|Assign|MultipleAssign|AssignOperation|Comment|CommentOut|Throw|Rethrow|If|FlowDecision|TryCatch|Sequence|Flowchart|InvokeWorkflowFile|InvokeCode|InvokeVBScript)$/;
 const SECRETISH = /pass|secure|secret|credential|token|\bkey\b/i;
 /* a literal default is a fact; an expression default is code and stays unresolved */
-function readVariables(root){
+/* plainStrings: also take an unbracketed Default on an x:String variable, which
+   Studio writes for a plain text literal (Default="Steps"). Used for workflow
+   file names only, so other settings keep their existing evidence. */
+function readVariables(root, plainStrings){
   const vars = {};
   for(const v of root.getElementsByTagName('*')){
     if(v.localName!=='Variable') continue;
@@ -3820,6 +3831,7 @@ function readVariables(root){
       d = c.localName==='Literal' ? c.getAttribute('Value') : (c.getAttribute('ExpressionText') || c.textContent); }
     const lit = String(d||'').trim().match(/^\[?"([^"]*)"\]?$/);
     if(lit && lit[1]) vars[name] = lit[1];
+    else if(plainStrings && d && /(^|:)String$/.test(v.getAttribute('x:TypeArguments')||'') && !/^\s*\[/.test(d)) vars[name] = String(d);
   }
   return vars;
 }
@@ -3867,6 +3879,109 @@ function readProps(e, t, vars){
     else if(PROP_LABELS[prop] && !SECRETISH.test(prop)) add(PROP_LABELS[prop], arg.textContent);
   }
   return props.length || tgt ? { props, tgt } : null;
+}
+
+/* Invoke Workflow File's WorkflowFileName is usually a literal path, but Studio
+   also writes it as an expression: ["Framework\" + "Init.xaml"],
+   Path.Combine(folder, "Step.xaml"), $"{folder}\Step.xaml", or a C#
+   CSharpValue. Only pure string building is evaluated here: string literals,
+   + and &, parentheses, workflow variables whose default is a string literal,
+   Path.Combine, String.Concat, String.Format, interpolation and a trailing
+   .ToString. Anything else (config lookups, arguments, method calls) is left
+   unresolved so the caller can flag it rather than guess.
+   Returns { target, expr, resolved, via:[variable names used] }. */
+function evalWorkflowFileExpr(src, vars, lang){
+  const cs = lang==='cs';
+  let i = 0; const via = [];
+  const fail = () => { throw 0; };
+  const ws = () => { while(i<src.length && /\s/.test(src[i])) i++; };
+  const readStr = () => {                         /* at the opening quote (after any @ or $ prefix) */
+    let verbatim=false, interp=false;
+    while(src[i]==='@' || src[i]==='$'){ if(src[i]==='@') verbatim=true; else interp=true; i++; }
+    if(src[i]!=='"') fail();
+    i++; let out='';
+    for(;;){
+      if(i>=src.length) fail();
+      const ch=src[i];
+      if(ch==='"'){ if(src[i+1]==='"' && (!cs || verbatim)){ out+='"'; i+=2; continue; } i++; break; }
+      if(cs && !verbatim && ch==='\\'){
+        const n=src[i+1]; out += n==='n'?'\n':n==='t'?'\t':n==='0'?'':n; i+=2; continue; }
+      if(interp && ch==='{'){
+        if(src[i+1]==='{'){ out+='{'; i+=2; continue; }
+        const end=src.indexOf('}',i); if(end<0) fail();
+        const part=evalWorkflowFileExpr(src.slice(i+1,end), vars, lang);
+        if(part.value==null) fail();
+        out+=part.value; via.push(...part.via);
+        i=end+1; continue; }
+      if(interp && ch==='}' && src[i+1]==='}'){ out+='}'; i+=2; continue; }
+      out+=ch; i++;
+    }
+    return out;
+  };
+  const args = () => {                            /* after the opening ( */
+    const list=[]; ws();
+    if(src[i]===')'){ i++; return list; }
+    for(;;){ list.push(expr()); ws();
+      if(src[i]===','){ i++; continue; } if(src[i]===')'){ i++; return list; } fail(); }
+  };
+  const primary = () => {
+    ws(); let v;
+    if(src[i]==='(' ){ i++; v=expr(); ws(); if(src[i++]!==')') fail(); }
+    else if(/^[@$]*"/.test(src.slice(i,i+3))) v=readStr();
+    else {
+      const m=src.slice(i).match(/^[A-Za-z_][\w.]*/); if(!m) fail();
+      const name=m[0]; i+=name.length; ws();
+      const fn=name.replace(/^System\./,'').replace(/^IO\./,'');
+      if(src[i]==='('){
+        i++; const a=args();
+        if(/^Path\.Combine$/i.test(fn)) v=a.reduce((p,s)=>!p?s:/^[\\/]/.test(s)?s:p.replace(/[\\/]+$/,'')+'\\'+s,'');
+        else if(/^(String|string)\.Concat$/i.test(fn)) v=a.join('');
+        else if(/^(String|string)\.Format$/i.test(fn) && a.length)
+          v=a[0].replace(/\{(\d+)\}/g,(_,n)=>a[+n+1]!=null?a[+n+1]:fail());
+        else fail();
+      } else {
+        const bare=name.replace(/\.ToString$/i,'');
+        if(!Object.prototype.hasOwnProperty.call(vars||{},bare)) fail();
+        v=vars[bare]; via.push(bare);
+      }
+    }
+    ws();                                         /* x.ToString / x.ToString() are no-ops on a string */
+    while(/^\.ToString\b/i.test(src.slice(i))){ i+=9; ws(); if(src[i]==='('){ i++; ws(); if(src[i++]!==')') fail(); } ws(); }
+    return v;
+  };
+  const expr = () => { let v=primary(); ws();
+    while(src[i]==='+' || src[i]==='&'){ i++; v+=primary(); ws(); }
+    return v; };
+  try{ const value=expr(); ws(); if(i<src.length) fail(); return { value, via }; }
+  catch(e){ if(e!==0) throw e; return { value:null, via:[] }; }
+}
+function resolveWorkflowFileName(raw, vars, lang, isExpr){
+  let s = String(raw||'').trim();
+  if(!s) return { target:'', expr:'', resolved:true, via:[] };
+  const bracketed = /^\[[\s\S]*\]$/.test(s);
+  if(!bracketed && !isExpr) return { target:s, expr:'', resolved:true, via:[] };
+  if(bracketed) s = s.slice(1,-1).trim();
+  const r = evalWorkflowFileExpr(s, vars, lang);
+  return r.value ? { target:r.value.trim(), expr:s, resolved:true, via:[...new Set(r.via)] }
+                 : { target:'', expr:s, resolved:false, via:[] };
+}
+/* The WorkflowFileName of one InvokeWorkflowFile element, as an attribute or
+   as a property element holding a literal, a bracketed VB expression, or a
+   VisualBasicValue / CSharpValue. */
+function readWorkflowFileName(e, vars, lang){
+  if(e.hasAttribute('WorkflowFileName')) return resolveWorkflowFileName(e.getAttribute('WorkflowFileName'), vars, lang, false);
+  const pe = Array.from(e.children).find(c=>/\.WorkflowFileName$/.test(c.localName));
+  if(!pe) return resolveWorkflowFileName('', vars, lang, false);
+  let n = pe.firstElementChild, isExpr = false, raw = '';
+  if(n && /Argument$/.test(n.localName) && n.firstElementChild) n = n.firstElementChild;
+  if(!n) raw = pe.textContent;
+  else if(n.localName==='Literal') raw = n.getAttribute('Value') || n.textContent;
+  else if(/^(CSharpValue|VisualBasicValue)$/.test(n.localName)){
+    isExpr = true; raw = n.getAttribute('ExpressionText') || n.textContent;
+    if(n.localName==='CSharpValue') lang = 'cs'; }
+  else if(/Argument$/.test(n.localName)) raw = n.textContent;
+  else { isExpr = true; raw = n.textContent; }
+  return resolveWorkflowFileName(raw, vars, lang, isExpr);
 }
 
 /* --- 10.1 XAML ------------------------------------------------------- */
@@ -4009,6 +4124,9 @@ function parseXaml(fileName, text, documentFiles=[]){
   const isFw = FW_NAMES.has(norm(cls)) || FW_NAMES.has(norm(stripExt(fileName)));
   wf.isFramework = isFw;
   const vars = readVariables(root);
+  const fileVars = readVariables(root, true);
+  /* C# projects write string literals with backslash escapes; VB ones do not */
+  const exprLang = /ExpressionActivityEditor\s*=\s*["']C#["']/.test(compatible.text) || /<(\w+:)?CSharp(Value|Reference)\b/.test(compatible.text) ? 'cs' : 'vb';
 
   /* Every node also records where it sits in the tree: idx (its own position in
      wf.activities), parent (the idx of its nearest real ancestor) and branch
@@ -4038,7 +4156,11 @@ function parseXaml(fileName, text, documentFiles=[]){
     }
     if(t==='WriteLine') node.msg = e.getAttribute('Text')||'';   /* inline-flow projects narrate with these, not LogMessage */
     if(t==='InvokeWorkflowFile'){
-      node.target = e.getAttribute('WorkflowFileName')||'';
+      const fileName = readWorkflowFileName(e, fileVars, exprLang);
+      node.target = fileName.target;
+      if(fileName.expr){ node.targetExpr = fileName.expr.length>160 ? fileName.expr.slice(0,160)+'…' : fileName.expr;
+        if(fileName.via.length) node.targetVia = fileName.via;
+        if(!fileName.resolved) node.targetUnresolved = true; }
       /* What the call passes in/out. Two calls to the same workflow often differ
          only here; otherwise identical calls can be told apart by their inputs. */
       node.args = [];
@@ -5538,6 +5660,17 @@ function detectProject(src){
      reached at runtime — a queue activity sitting behind a permanently-false
      branch would still count as "found" here — so the wording below reports
      what was found, not a certainty. */
+  /* Invoke Workflow File calls whose file name is built at run time from
+     something this model cannot evaluate (a config value, an argument, a
+     method call). Their target stays empty, so the call is left out of the
+     step list; say so here instead of dropping it silently. */
+  xaml.forEach(w=>(w.invokes||[]).filter(inv=>inv.targetUnresolved).forEach(inv=>gaps.push({
+    kind:'dynamic-invoke', sev:'md', title:w.file+' → '+(inv.name||'Invoke Workflow File'), file:w.file, idx:inv.idx,
+    expr:inv.targetExpr||'',
+    detail:'This Invoke Workflow File builds its file name at run time from the expression ['+(inv.targetExpr||'')+
+           '], which could not be evaluated from the XAML alone. The workflow it calls is unknown, so it is '+
+           'missing from the steps, and its activities and exceptions are invisible to this model.' })));
+
   const hasActivityTag = (wf,rx) => (wf?.activities||[]).some(a=>rx.test(a.tag||''));
   const queueDriven = hasActivityTag(wfByKey[norm('GetTransactionData')], /queue/i) ||
                        hasActivityTag(wfByKey[norm('SetTransactionStatus')], /^SetTransactionStatus$/i);
@@ -6505,6 +6638,7 @@ function buildImportReport(c){
       switchDecisions:decisions.filter(a=>/Switch$/.test(a.tag)).length,
       selectableDecisions:c.steps.filter(s=>s.kind==='gateway' && s.decision && !s.inline).length},
     missingWorkflows:[...new Set(c.gaps.filter(g=>g.kind==='unresolved').map(g=>g.title))],
+    dynamicInvokes:c.gaps.filter(g=>g.kind==='dynamic-invoke').map(g=>({file:g.file,idx:g.idx,name:g.title,expr:g.expr})),
     xmlCompatibility:{version:1,workflows:legacyFiles.length,declarations:legacyFiles.reduce((n,w)=>n+w.adjustments.length,0),files:legacyFiles},
     pdd:c.pdd?{file:c.pdd.sourceFile||'',kind:c.pdd.kind,schemaVersion:c.pdd.schemaVersion,parser:c.pdd.parser,
       metadata:c.pdd.meta,metadataEvidence:c.pdd.metadataEvidence,sections:c.pdd.sections.length,
@@ -6526,6 +6660,8 @@ function importReportHtml(report){
       .replace('{w}',report.xmlCompatibility.workflows).replace('{n}',report.xmlCompatibility.declarations))+'</p>'+
       list(report.xmlCompatibility.files.map(w=>w.file+' ('+w.adjustments.length+')'))+'</details>':'')+
     (report.errors.length?'<h4>'+esc(T('imp.errors'))+'</h4>'+list(report.errors):'')+list(report.warnings)+
+    (report.dynamicInvokes?.length?'<details><summary>'+esc(T('gap.g13'))+' ('+report.dynamicInvokes.length+')</summary>'+
+      list(report.dynamicInvokes.map(d=>d.name+': ['+d.expr+']'))+'</details>':'')+
     (report.missingWorkflows.length?'<details><summary>'+esc(T('gap.g6'))+' ('+report.missingWorkflows.length+')</summary>'+list(report.missingWorkflows)+'</details>':'')+
     '<details><summary>'+esc(T('imp.sources'))+'</summary>'+list(report.sourceFiles)+'</details></details>';
 }
@@ -6991,7 +7127,8 @@ const GAP_META = {
   'no-spine':{ t:'gap.g9', why:'gap.g9w' },
   'non-reframework':{ t:'gap.g10', why:'gap.g10w' },
   'conditional-flow':{ t:'gap.g11', why:'gap.g11w' },
-  'no-pdd':{ t:'gap.g12', why:'gap.g12w' }
+  'no-pdd':{ t:'gap.g12', why:'gap.g12w' },
+  'dynamic-invoke':{ t:'gap.g13', why:'gap.g13w' }
 };
 /* A user who has already read the evidence for an ambiguous row and decided
    "yes/no, these are (not) the same exception" has nowhere to record that —
@@ -7901,6 +8038,8 @@ const STR = {
   'gap.g11w':'Steps inside an If/Else run only under a condition — some as mutually exclusive branches. The map and the simulation list them in document order as if each one ran. They are marked ⑂. Where a decision routes steps it is drawn as a diamond, and the toolbar Scenario selector follows one path through them.',
   'gap.g12':'No PDD selected',
   'gap.g12w':'No PDD is selected, so requirements gap checks were not run. Operational templates and configuration are context, not requirements.',
+  'gap.g13':'Workflow calls with a computed file name',
+  'gap.g13w':'Invoke Workflow File builds the file name from an expression that cannot be evaluated from the XAML, so the called workflow is unknown and left out of the steps.',
   'cov.title':'Exception coverage','cov.ai':'Suggest pairings with the local model',
   'cov.why':'Word-overlap scoring cannot reliably pair a documented exception with a coded one across paraphrase — in testing, a true pair scored 6% while a false pair scored 32%. These tables show the evidence and its strength rather than asserting a verdict. Read them yourself, or ask the local model to propose semantic pairings.',
   'cov.coded':'Thrown in code','cov.closestDoc':'Closest documented exception',
@@ -8103,6 +8242,8 @@ const STR = {
   'gap.g11w':'Pașii dintr-un If/Else rulează doar sub o condiție — unii ca ramuri care se exclud reciproc. Harta și simularea îi listează în ordinea din document, ca și cum fiecare ar rula. Sunt marcați cu ⑂. Acolo unde o decizie alege între pași, este desenată ca romb, iar selectorul Scenariu din bara de instrumente urmărește un singur traseu.',
   'gap.g12':'Niciun PDD selectat',
   'gap.g12w':'Nu este selectat niciun PDD, deci cerințele nu au fost comparate. Șabloanele operaționale și configurația oferă context, nu cerințe.',
+  'gap.g13':'Apeluri de workflow cu nume de fișier calculat',
+  'gap.g13w':'Invoke Workflow File construiește numele fișierului dintr-o expresie care nu poate fi evaluată din XAML, deci workflow-ul apelat nu este cunoscut și lipsește din pași.',
   'cov.title':'Acoperirea excepțiilor','cov.ai':'Propune corespondențe cu modelul local',
   'cov.why':'Potrivirea pe baza cuvintelor comune nu poate asocia sigur o excepție documentată cu una din cod atunci când formularea diferă — la testare, o pereche corectă a obținut 6%, iar una greșită 32%. Tabelele arată dovezile și puterea lor, fără să pronunțe un verdict. Citește-le singur sau cere modelului local să propună corespondențe semantice.',
   'cov.coded':'Aruncată în cod','cov.closestDoc':'Cea mai apropiată excepție documentată',
