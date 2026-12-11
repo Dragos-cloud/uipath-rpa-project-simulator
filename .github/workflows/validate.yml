@@ -25,6 +25,8 @@ jobs:
         run: node --test tests/pdd-contract.test.cjs
       - name: Test legacy XAML namespace compatibility
         run: node --test tests/legacy-xaml.test.cjs
+      - name: Test Comment Out blocks are skipped when reading XAML
+        run: node --test tests/comment-out.test.cjs
       - name: Test scenario wording and branch polarity
         run: node --test tests/scenarios.test.cjs
       - name: Test exception evidence and Catch scoping

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic fixture: a live invoke, log and Throw next to a Comment Out block
+     that holds an invoke, a log, a Throw, an InvokeCode raise and a decision. -->
+<Activity x:Class="CommentOutFixture"
+  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+  xmlns:ui="http://schemas.uipath.com/workflow/activities"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Sequence DisplayName="Main">
+    <ui:LogMessage DisplayName="Log start" Level="Info" Message="[&quot;Started&quot;]" />
+    <ui:InvokeWorkflowFile DisplayName="Invoke Live step" WorkflowFileName="LiveStep.xaml" />
+    <ui:CommentOut DisplayName="Comment Out">
+      <ui:CommentOut.Body>
+        <Sequence DisplayName="Disabled steps">
+          <ui:LogMessage DisplayName="Log disabled" Level="Info" Message="[&quot;Old path&quot;]" />
+          <ui:InvokeWorkflowFile DisplayName="Invoke Old step" WorkflowFileName="OldStep.xaml" />
+          <If Condition="[True]" DisplayName="Old check">
+            <If.Then>
+              <Throw DisplayName="Throw old" Exception="[New BusinessRuleException(&quot;OLD01: Old rule&quot;)]" />
+            </If.Then>
+          </If>
+          <ui:InvokeCode DisplayName="Old code" Language="VBNet" Code="Throw New Exception(&quot;Old code failure&quot;)" />
+        </Sequence>
+      </ui:CommentOut.Body>
+    </ui:CommentOut>
+    <Throw DisplayName="Throw live" Exception="[New BusinessRuleException(&quot;BR01: Live rule&quot;)]" />
+  </Sequence>
+</Activity>
