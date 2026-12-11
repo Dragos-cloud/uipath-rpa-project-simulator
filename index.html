@@ -3724,6 +3724,59 @@ const norm = s => String(s||'').toLowerCase()
   .normalize('NFD').replace(/[̀-ͯ]/g,'')
   .replace(/[^a-z0-9]/g,'');
 
+/* Workflow identity is the file's path, not its name: a project can hold
+   Orders/Validate.xaml and Invoices/Validate.xaml side by side, and an
+   InvokeWorkflowFile names the one it means by its project-relative path
+   ("Invoices\\Validate.xaml"). The imported relPath may carry a leading
+   project folder, so a target matches any workflow whose path ends with it;
+   among several, the shallowest is the project-root-relative one. */
+const wfPathSegs = p => String(p||'').replace(/\\/g,'/').split('/').filter(x=>x && x!=='.' && x!=='..');
+const wfPathKey = p => { const s=wfPathSegs(p); if(!s.length) return '';
+  s[s.length-1]=s[s.length-1].replace(/\.[^.]+$/,''); return s.map(norm).join('/'); };
+const wfDir = p => wfPathSegs(p).slice(0,-1).map(norm).join('/');
+/* Candidates for an invoke target, best first; [] when nothing fits. */
+function workflowCandidates(all, target, callerFile){
+  const t=wfPathKey(target); if(!t) return [];
+  const depth=w=>wfPathSegs(w.file).length;
+  let c=all.filter(w=>{ const k=wfPathKey(w.file); return k===t || k.endsWith('/'+t); });
+  if(!c.length){
+    /* Not found by path: the invoked folder was not supplied, or the files
+       came through a plain file picker that hides folders. Fall back to the
+       file name only when that cannot pick a same-named file from a
+       different folder than the one the target names. */
+    const b=norm(stripExt(target));
+    c=all.filter(w=>norm(stripExt(w.file))===b);
+    if(c.length && wfPathSegs(target).length>1 && c.some(w=>depth(w)>1)) return [];
+  }
+  if(c.length<2) return c;
+  const min=Math.min(...c.map(depth));
+  c=c.filter(w=>depth(w)===min);
+  if(c.length>1 && callerFile){
+    const d=wfDir(callerFile), local=c.filter(w=>wfDir(w.file)===d);
+    if(local.length) c=[...local,...c.filter(w=>!local.includes(w))];
+  }
+  return c;
+}
+/* Name-keyed lookup kept for framework/class-name checks (shallowest file
+   wins a name clash), plus the full list for path-based invoke resolution. */
+function buildWorkflowIndex(xaml){
+  const byKey={};
+  const sorted=[...xaml].sort((a,b)=>wfPathSegs(a.file).length-wfPathSegs(b.file).length);
+  sorted.forEach(w=>{ const k=norm(stripExt(w.file)); if(!(k in byKey)) byKey[k]=w; });
+  sorted.forEach(w=>{ const k=norm(w.cls); if(k && !(k in byKey)) byKey[k]=w; });
+  Object.defineProperty(byKey,'_all',{value:xaml,enumerable:false});
+  return byKey;
+}
+function resolveWorkflow(wfByKey, target, callerFile){
+  if(!wfByKey || !target) return undefined;
+  if(!wfByKey._all) return wfByKey[norm(stripExt(target))];
+  const c=workflowCandidates(wfByKey._all, target, callerFile);
+  if(c.length) return c[0];
+  /* x:Class names a workflow only when no file carries the target's name */
+  const byName=wfByKey[norm(stripExt(target))];
+  return byName && !wfByKey._all.some(w=>norm(stripExt(w.file))===norm(stripExt(target))) ? byName : undefined;
+}
+
 /* Shared by a <Throw Exception="..."> activity's expression and an
    <InvokeCode Code="..."> block's inline VB/C# — both build an exception the
    same "new Xxx(...Exception)(...)" way, so one pattern covers both. Global:
@@ -4163,8 +4216,9 @@ function xamlSpine(processWf, wfByKey){
   /* invokes are already in document order; group them by their enclosing name */
   processWf.invokes.forEach(inv=>{
     if(!inv.target) return;
-    const lab = invokeLabel(inv, wfByKey && wfByKey[norm(stripExt(inv.target))]);
-    steps.push({
+    const wf = resolveWorkflow(wfByKey, inv.target, processWf.file);
+    const lab = invokeLabel(inv, wf);
+    steps.push({ wf,
       name: lab.name, nameSrc: lab.src,
       target: inv.target,
       configCaller:{file:processWf.file,idx:inv.idx,target:inv.target},
@@ -4364,7 +4418,7 @@ function expandInvokes(rootWf, wfByKey, parentLabel, depth, pathSeen, owner){
   rootWf.invokes.forEach(inv=>{
     if(!inv.target) return;
     const targetKey = norm(stripExt(inv.target));
-    const child = wfByKey[targetKey];
+    const child = resolveWorkflow(wfByKey, inv.target, rootWf.file);
     const lab = invokeLabel(inv, child), name = lab.name;
     const entry = { name, nameSrc: lab.src, target: inv.target, targetKey, parentLabel,
                configCaller:{file:rootWf.file,idx:inv.idx,target:inv.target},
@@ -4971,7 +5025,7 @@ function pddReadSummary(pdd){
 function projectMappingSteps(c){
   if(c.hasFramework) return c.spine.map((s,i)=>({ ...s, key:'b'+i }));
   return (c.mainWf?.invokes||[]).map((inv,i)=>{
-    const targetKey=norm(stripExt(inv.target||'')), wf=c.wfByKey[targetKey];
+    const targetKey=norm(stripExt(inv.target||'')), wf=resolveWorkflow(c.wfByKey, inv.target, c.mainWf.file);
     return { ...inv, name:invokeName(inv,wf), targetKey, key:'m'+i };
   }).filter(s=>s.target);
 }
@@ -5416,8 +5470,7 @@ function detectProject(src){
   const { xaml=[], pdd=null, bpmn=null, uiapps=[], mapping={}, projectName='', projectDescription='',
           sourceFileNames=[] } = src;
   const gaps = [];
-  const wfByKey = {}; xaml.forEach(w=>{ wfByKey[norm(stripExt(w.file))] = w;
-                                        wfByKey[norm(w.cls)] = w; });
+  const wfByKey = buildWorkflowIndex(xaml);
 
   const processWf = xaml.find(w=>norm(w.cls)==='process') ||
                     xaml.find(w=>norm(stripExt(w.file))==='process');
@@ -5571,7 +5624,7 @@ function addSpineSteps(c){
   const { src, xaml, pdd, mapping, gaps, steps, exceptions, wfByKey, spine } = c;
   /* ---- business spine, in XAML execution order ---- */
   spine.forEach((sp,i)=>{
-    const wf = wfByKey[sp.targetKey];
+    const wf = sp.wf;
     const secIdx = mapping['b'+i];
     const sec = (secIdx!=null && secIdx>=0) ? pddSections(pdd)[secIdx] : null;
     const logs = (wf?.logs||[]).map(l=>(l.msg||'').replace(/^\[|\]$/g,'')).filter(Boolean);
@@ -5679,8 +5732,8 @@ function addEntrySteps(c){
     mainWf.invokes.forEach((inv,i)=>{
       if(!inv.target) return;
       const targetKey = norm(stripExt(inv.target));
-      if(targetKey===processKey || (hasFramework && FW_NAMES.has(targetKey))) return;
-      const wf = wfByKey[targetKey];
+      const wf = resolveWorkflow(wfByKey, inv.target, mainWf.file);
+      if((wf && processWf ? wf===processWf : targetKey===processKey) || (hasFramework && FW_NAMES.has(targetKey))) return;
       const lab = invokeLabel(inv, wf), name = lab.name;
       const entry = { name, nameSrc: lab.src, target:inv.target, targetKey, wf, ann:inv.ann, parentLabel:mainLabel,
                        configCaller:{file:mainWf.file,idx:inv.idx,target:inv.target},
@@ -5934,7 +5987,7 @@ function collectThrownExceptions(c){
     });
   };
   spine.forEach((sp,i)=>{
-    const wf = wfByKey[sp.targetKey]; if(!wf) return;
+    const wf = sp.wf; if(!wf) return;
     wf.throws.forEach((t,k)=> addThrown(wf, t, 'b'+i, t.exception.code || (i+'_'+k)));
   });
   /* a Throw written inline belongs to the innermost titled step around it */
@@ -6266,7 +6319,7 @@ function reviewImportDocuments(parsed){
         const linked=[];
         for(const caller of workflows) for(const binding of caller.projectEvidence?.argumentBindings||[]){
           if(binding.key!==setting.key) continue;
-          const targets=workflows.filter(w=>norm(stripExt(w.file))===norm(stripExt(binding.target)));
+          const targets=workflowCandidates(workflows, binding.target, caller.file);
           if(targets.length!==1) continue;
           linked.push(...(targets[0].projectEvidence?.fileUses||[]).filter(u=>u.symbol===binding.parameter)
             .map(u=>({file:u.file,idx:u.idx,activity:u.activity,property:u.property})));

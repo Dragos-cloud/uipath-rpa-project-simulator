@@ -39,3 +39,5 @@ jobs:
         run: node --test tests/guide.test.cjs
       - name: Test neutral branding and trademark notices
         run: node --test tests/branding.test.cjs
+      - name: Test same-named workflows in different folders
+        run: node --test tests/workflow-paths.test.cjs

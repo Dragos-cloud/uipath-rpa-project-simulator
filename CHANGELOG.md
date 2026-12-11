@@ -2,6 +2,10 @@
 
 All notable public-facing changes are documented here.
 
+## Unreleased
+
+- Keep same-named workflows in different folders apart. Workflows were looked up by file name only, so `Orders/Validate.xaml` and `Invoices/Validate.xaml` collapsed into one and both invokes showed the same steps and exceptions. Invokes now resolve by their project-relative path; a bare name prefers the project-root file, then the caller's folder. A folder that was not imported stays an unresolved gap instead of borrowing a same-named file from elsewhere. Files picked without folder paths still match by name.
+
 ## v0.70 publication — 2026-10-28
 
 - Publish the v0.64–v0.70 development milestones below together: exception raises/Catch evidence and Explain, flexible PDD extraction and its canonical contract, import diagnostics, supported legacy XAML compatibility, document-role review, filtered configuration context and step-specific configuration evidence.
