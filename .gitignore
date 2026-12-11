@@ -1,6 +1,8 @@
 # Browser exports and imported process material can contain operational or client data.
 *.rpaproj.json
 *.xaml
+# Synthetic test fixtures only (no client content) may be committed.
+!tests/fixtures/*.xaml
 *.bpmn
 *.docx
 imports/

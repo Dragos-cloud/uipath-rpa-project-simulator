@@ -3964,8 +3964,12 @@ function parseXaml(fileName, text, documentFiles=[]){
      otherwise flat, and "which If branch is this invoke in" cannot be recovered
      from depth alone — a Throw sitting in an If's Else branch comes AFTER the
      whole Then branch in document order, yet runs instead of it. */
+  /* A Comment Out block is switched-off logic: Studio never runs it, so nothing
+     inside it is an activity, invoke, log or raise. It is counted, not walked. */
+  wf.commentedOut = 0;
   const walk = (e, depth, parent, branch) => {
     const t = e.localName;
+    if(t==='CommentOut'){ wf.commentedOut++; return; }
     if(t.includes('.') || XSKIP.has(t)){
       const br = /\.(Else|False)$/.test(t) ? 'else' : /\.(Then|True)$/.test(t) ? 'then'
                : /\.Catches$/.test(t) ? 'catch' : t==='TryCatch.Try' ? 'try'
